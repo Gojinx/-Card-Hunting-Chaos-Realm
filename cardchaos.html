@@ -1,0 +1,205 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Card Hunting: Chaos Edition</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <style>
+        @import url('https://fonts.googleapis.com/css2?family=Orbitron:wght@400;700;900&family=Roboto:wght@300;400;700&display=swap');
+        body { margin: 0; overflow: hidden; background-color: #000; font-family: 'Roboto', sans-serif; user-select: none; }
+        #game-container { position: absolute; top: 0; left: 0; width: 100%; height: 100%; z-index: 1; }
+        #crosshair { position: absolute; top: 50%; left: 50%; width: 20px; height: 20px; transform: translate(-50%, -50%); border: 2px solid rgba(255,255,255,0.8); border-radius: 50%; z-index: 20; pointer-events: none; }
+        #crosshair::after { content: ''; position: absolute; top: 50%; left: 50%; width: 4px; height: 4px; background: red; transform: translate(-50%, -50%); border-radius: 50%; }
+        .hud-panel { background: rgba(0,0,0,0.6); border: 1px solid rgba(255,255,255,0.2); backdrop-filter: blur(5px); color: white; border-radius: 8px; }
+        .anime-card { width: 220px; height: 320px; background: #1a1a1a; border-radius: 12px; border: 4px solid #333; position: relative; overflow: hidden; box-shadow: 0 10px 30px rgba(0,0,0,0.8); transition: transform 0.2s; display: flex; flex-direction: column; font-family: 'Orbitron', sans-serif; }
+        .anime-card:hover { transform: translateY(-10px) scale(1.05); z-index: 100; }
+        .card-rarity-nobody { border-color: #a0aec0; background: linear-gradient(135deg, #2d3748, #1a202c); }
+        .card-rarity-enemies { border-color: #e53e3e; background: linear-gradient(135deg, #742a2a, #1a202c); }
+        .card-rarity-allies { border-color: #3182ce; background: linear-gradient(135deg, #2a4365, #1a202c); }
+        .card-rarity-goat { border-color: #d69e2e; background: linear-gradient(135deg, #744210, #1a202c); box-shadow: 0 0 20px #d69e2e; }
+        .card-image { height: 60%; background-size: cover; background-position: center; border-bottom: 2px solid rgba(255,255,255,0.1); }
+        .card-info { padding: 10px; flex-grow: 1; display: flex; flex-direction: column; justify-content: space-between; }
+        .card-title { font-size: 1.1rem; font-weight: 900; color: white; text-transform: uppercase; letter-spacing: 1px; }
+        .card-meta { font-size: 0.7rem; color: #a0aec0; display: flex; justify-content: space-between; }
+        .drop-rate { font-weight: bold; }
+        .drop-rate-nobody { color: #a0aec0; } .drop-rate-enemies { color: #fc8181; } .drop-rate-allies { color: #63b3ed; } .drop-rate-goat { color: #f6e05e; }
+        @keyframes float { 0% { transform: translateY(0px); } 50% { transform: translateY(-10px); } 100% { transform: translateY(0px); } }
+        .floating { animation: float 3s ease-in-out infinite; }
+        ::-webkit-scrollbar { width: 8px; } ::-webkit-scrollbar-track { background: #1a202c; } ::-webkit-scrollbar-thumb { background: #4a5568; border-radius: 4px; }
+        #login-screen { background: radial-gradient(circle at center, #1a202c 0%, #000000 100%); }
+        .glitch-text { font-family: 'Orbitron', sans-serif; position: relative; color: white; }
+        .modal-bg { background: rgba(0,0,0,0.85); backdrop-filter: blur(8px); }
+        .notification-toast { animation: slideIn 0.3s ease-out; }
+        @keyframes slideIn { from { transform: translateX(-50%) translateY(-20px); opacity: 0; } to { transform: translateX(-50%) translateY(0); opacity: 1; } }
+    </style>
+    <script type="importmap">{ "imports": { "three": "https://unpkg.com/three@0.160.0/build/three.module.js", "three/addons/": "https://unpkg.com/three@0.160.0/examples/jsm/" } }</script>
+</head>
+<body>
+    <div id="game-container"></div>
+    <div id="crosshair"></div>
+    <div id="ui-layer" class="flex flex-col justify-between p-4 absolute inset-0 z-10 pointer-events-none">
+        <div class="flex justify-between items-start w-full pointer-events-auto">
+            <div class="hud-panel p-3 flex flex-col gap-1 w-48">
+                <div class="flex justify-between text-sm font-bold text-blue-300"><span>HP</span> <span id="hud-hp">100/100</span></div>
+                <div class="w-full bg-gray-700 h-2 rounded-full overflow-hidden"><div id="bar-hp" class="bg-red-500 h-full w-full transition-all duration-200"></div></div>
+                <div class="flex justify-between text-sm font-bold text-yellow-300 mt-1"><span>AMMO</span> <span id="hud-ammo">10</span></div>
+                <div class="w-full bg-gray-700 h-2 rounded-full overflow-hidden"><div id="bar-ammo" class="bg-yellow-500 h-full w-full transition-all duration-200"></div></div>
+                <div class="text-xs text-gray-400 mt-1">Score: <span id="hud-score" class="text-white">0</span></div>
+            </div>
+            <div class="flex gap-2">
+                <button id="btn-menu" class="hud-panel p-2 hover:bg-white/10 text-white font-bold px-4 transition">MENU</button>
+                <button id="btn-collection" class="hud-panel p-2 hover:bg-white/10 text-white font-bold px-4 transition">COLLECTION</button>
+                <button id="btn-friends" class="hud-panel p-2 hover:bg-white/10 text-white font-bold px-4 transition">FRIENDS</button>
+            </div>
+        </div>
+        <div id="notification-area" class="absolute top-20 left-1/2 transform -translate-x-1/2 flex flex-col gap-2 pointer-events-none"></div>
+        <div class="flex justify-between items-end w-full pointer-events-auto">
+            <div class="text-white text-sm opacity-50">WASD to Move | SPACE to Jump | CLICK to Shoot</div>
+            <div id="weapon-status" class="text-4xl font-bold text-white font-mono">10</div>
+        </div>
+    </div>
+
+    <div id="login-screen" class="fixed inset-0 z-50 flex flex-col items-center justify-center text-center p-4">
+        <h1 class="text-6xl md:text-8xl font-black text-transparent bg-clip-text bg-gradient-to-r from-blue-400 to-purple-600 mb-4 glitch-text tracking-tighter">CARD HUNTING</h1>
+        <h2 class="text-2xl text-gray-400 mb-8 font-light tracking-widest">CHAOS EDITION</h2>
+        <div class="bg-gray-900 p-8 rounded-2xl border border-gray-700 shadow-2xl max-w-md w-full">
+            <p class="text-gray-300 mb-6">Enter the chaotic dimension. Collect unique anime cards. Hunt monsters. Trade with friends.</p>
+            <button id="btn-login" class="w-full bg-white text-black font-bold py-4 rounded-lg hover:bg-gray-200 transition flex items-center justify-center gap-3 text-lg">
+                <svg class="w-6 h-6" viewBox="0 0 24 24"><path fill="currentColor" d="M22.56 12.25c0-.78-.07-1.53-.2-2.25H12v4.26h5.92c-.26 1.37-1.04 2.53-2.21 3.31v2.77h3.57c2.08-1.92 3.28-4.74 3.28-8.09z"/><path fill="currentColor" d="M12 23c2.97 0 5.46-.98 7.28-2.66l-3.57-2.77c-.98.66-2.23 1.06-3.71 1.06-2.86 0-5.29-1.93-6.16-4.53H2.18v2.84C3.99 20.53 7.7 23 12 23z"/><path fill="currentColor" d="M5.84 14.09c-.22-.66-.35-1.36-.35-2.09s.13-1.43.35-2.09V7.07H2.18C1.43 8.55 1 10.22 1 12s.43 3.45 1.18 4.93l2.85-2.22.81-.62z"/><path fill="currentColor" d="M12 5.38c1.62 0 3.06.56 4.21 1.64l3.15-3.15C17.45 2.09 14.97 1 12 1 7.7 1 3.99 3.47 2.18 7.07l3.66 2.84c.87-2.6 3.3-4.53 6.16-4.53z"/></svg>
+                Sign in with Google
+            </button>
+        </div>
+    </div>
+
+    <div id="modal-menu" class="hidden fixed inset-0 z-40 modal-bg flex items-center justify-center">
+        <div class="bg-gray-900 border border-gray-700 rounded-xl p-6 w-96 shadow-2xl flex flex-col gap-4">
+            <h2 class="text-2xl font-bold text-white border-b border-gray-700 pb-2">Game Menu</h2>
+            <div class="flex flex-col gap-2">
+                <label class="text-gray-400 text-sm">Character Name (Change every 30 days)</label>
+                <input type="text" id="input-name" class="bg-gray-800 border border-gray-600 rounded p-2 text-white" disabled>
+                <label class="text-gray-400 text-sm">Cube Color</label>
+                <input type="color" id="input-color" class="w-full h-10 bg-transparent cursor-pointer">
+            </div>
+            <button id="btn-resume" class="bg-blue-600 hover:bg-blue-500 text-white font-bold py-2 rounded mt-4 transition">RESUME</button>
+        </div>
+    </div>
+
+    <div id="modal-collection" class="hidden fixed inset-0 z-40 modal-bg flex items-center justify-center p-4">
+        <div class="bg-gray-900 border border-gray-700 rounded-xl w-full max-w-5xl h-3/4 flex flex-col shadow-2xl">
+            <div class="p-4 border-b border-gray-700 flex justify-between items-center">
+                <h2 class="text-2xl font-bold text-white">Card Collection</h2>
+                <button class="close-modal text-gray-400 hover:text-white text-2xl transition">&times;</button>
+            </div>
+            <div id="collection-grid" class="flex-1 overflow-y-auto p-6 grid grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-6 justify-items-center"></div>
+        </div>
+    </div>
+
+    <div id="modal-friends" class="hidden fixed inset-0 z-40 modal-bg flex items-center justify-center p-4">
+        <div class="bg-gray-900 border border-gray-700 rounded-xl w-full max-w-2xl h-3/4 flex flex-col shadow-2xl">
+            <div class="p-4 border-b border-gray-700 flex justify-between items-center">
+                <h2 class="text-2xl font-bold text-white">Friends & Trading</h2>
+                <button class="close-modal text-gray-400 hover:text-white text-2xl transition">&times;</button>
+            </div>
+            <div class="p-4 flex gap-2">
+                <input type="text" id="input-friend-name" placeholder="Enter Player Name..." class="flex-1 bg-gray-800 border border-gray-600 rounded p-2 text-white">
+                <button id="btn-add-friend" class="bg-blue-600 hover:bg-blue-500 text-white px-4 rounded font-bold transition">Add</button>
+            </div>
+            <div id="friends-list" class="flex-1 overflow-y-auto p-4 space-y-2"></div>
+        </div>
+    </div>
+
+    <div id="popup-teleport" class="hidden fixed bottom-10 right-10 z-50 bg-gray-800 border border-blue-500 p-4 rounded-lg shadow-2xl w-80 pointer-events-auto">
+        <h3 class="text-white font-bold mb-2">Teleport Request</h3>
+        <p class="text-gray-300 text-sm mb-4" id="teleport-msg">Player wants to teleport.</p>
+        <div class="flex gap-2 justify-end">
+            <button id="btn-tp-decline" class="px-3 py-1 bg-gray-700 text-white rounded hover:bg-gray-600 transition">Decline</button>
+            <button id="btn-tp-accept" class="px-3 py-1 bg-blue-600 text-white rounded hover:bg-blue-500 transition">Accept</button>
+        </div>
+    </div>
+
+    <div id="modal-trade" class="hidden fixed inset-0 z-50 modal-bg flex items-center justify-center p-4">
+        <div class="bg-gray-900 border border-yellow-600 rounded-xl w-full max-w-4xl h-3/4 flex flex-col shadow-2xl">
+            <div class="p-4 border-b border-gray-700 flex justify-between items-center bg-yellow-900/20">
+                <h2 class="text-2xl font-bold text-yellow-400">Secure Trade</h2>
+                <button class="close-modal text-gray-400 hover:text-white text-2xl transition">&times;</button>
+            </div>
+            <div class="flex-1 flex overflow-hidden">
+                <div class="w-1/2 p-4 border-r border-gray-700 overflow-y-auto">
+                    <h3 class="text-white font-bold mb-4">Your Offer</h3>
+                    <div id="trade-my-cards" class="grid grid-cols-2 gap-4"></div>
+                </div>
+                <div class="w-1/2 p-4 overflow-y-auto">
+                    <h3 class="text-white font-bold mb-4">Their Offer</h3>
+                    <div id="trade-their-cards" class="grid grid-cols-2 gap-4"></div>
+                </div>
+            </div>
+            <div class="p-4 border-t border-gray-700 flex justify-between items-center">
+                <div class="text-gray-400 text-sm">Select cards to trade. Both must confirm.</div>
+                <button id="btn-confirm-trade" class="bg-green-600 hover:bg-green-500 text-white font-bold px-6 py-2 rounded transition">Confirm Trade</button>
+            </div>
+        </div>
+    </div>
+
+    <script type="module">
+        import * as THREE from 'three';
+        import { SimplexNoise } from 'three/addons/math/SimplexNoise.js';
+
+        const state = { isLoggedIn: false, isPaused: false, hp: 100, maxHp: 100, ammo: 10, maxAmmo: 50, score: 0, name: "", color: "#3b82f6", inventory: [], friends: [], players: [], monsters: [], ammoCubes: [] };
+        const ANIME_DATA = { nobody: ["Background Citizen","Shop Keeper","Student B","Random Villager","Crowd Member"], enemies: ["Lord Frieza","Madara Uchiha","Sosuke Aizen","Meruem","Griffith"], allies: ["Zoro","Levi Ackerman","Killua Zoldyck","Gojo Satoru","Itachi Uchiha"], goat: ["Monkey D. Luffy","Naruto Uzumaki","Goku","Saitama","Edward Elric"] };
+
+        const scene = new THREE.Scene(); scene.background = new THREE.Color(0x87CEEB); scene.fog = new THREE.Fog(0x87CEEB, 20, 100);
+        const camera = new THREE.PerspectiveCamera(75, window.innerWidth / window.innerHeight, 0.1, 1000);
+        const renderer = new THREE.WebGLRenderer({ antialias: true }); renderer.setSize(window.innerWidth, window.innerHeight); renderer.shadowMap.enabled = true; document.getElementById('game-container').appendChild(renderer.domElement);
+        const hemiLight = new THREE.HemisphereLight(0xffffff, 0x444444, 0.6); scene.add(hemiLight);
+        const dirLight = new THREE.DirectionalLight(0xffffff, 0.8); dirLight.position.set(50, 100, 50); dirLight.castShadow = true; dirLight.shadow.camera.left = -50; dirLight.shadow.camera.right = 50; dirLight.shadow.camera.top = 50; dirLight.shadow.camera.bottom = -50; scene.add(dirLight);
+
+        const simplex = new SimplexNoise();
+        function getTerrainHeight(x, z) { return simplex.noise(x * 0.05, z * 0.05) * 4 + simplex.noise(x * 0.1, z * 0.1) * 2; }
+        const terrainGeo = new THREE.PlaneGeometry(200, 200, 100, 100); terrainGeo.rotateX(-Math.PI / 2); const posAttribute = terrainGeo.attributes.position; for (let i = 0; i < posAttribute.count; i++) { posAttribute.setY(i, getTerrainHeight(posAttribute.getX(i), posAttribute.getZ(i))); } terrainGeo.computeVertexNormals(); const terrainMat = new THREE.MeshStandardMaterial({ color: 0x5c8a45, roughness: 0.8, flatShading: true }); const terrain = new THREE.Mesh(terrainGeo, terrainMat); terrain.receiveShadow = true; scene.add(terrain);
+        for(let i=0; i<<20; i++) { const cloud = new THREE.Mesh(new THREE.SphereGeometry(4, 8, 8), new THREE.MeshBasicMaterial({color: 0xffffff, transparent: true, opacity: 0.8})); cloud.position.set((Math.random()-0.5)*150, 30 + Math.random()*20, (Math.random()-0.5)*150); cloud.scale.set(1 + Math.random(), 0.5, 0.8); scene.add(cloud); }
+
+        const player = new THREE.Group(); const playerMesh = new THREE.Mesh(new THREE.BoxGeometry(1, 1, 1), new THREE.MeshStandardMaterial({ color: state.color })); playerMesh.castShadow = true; player.add(playerMesh); scene.add(player); player.position.y = 10;
+        const keys = { w: false, a: false, s: false, d: false, space: false }; let yaw = 0, pitch = 0; const velocity = new THREE.Vector3(); let isGrounded = false;
+        document.addEventListener('keydown', (e) => { if(state.isPaused) return; switch(e.code) { case 'KeyW': keys.w = true; break; case 'KeyA': keys.a = true; break; case 'KeyS': keys.s = true; break; case 'KeyD': keys.d = true; break; case 'Space': keys.space = true; break; } });
+        document.addEventListener('keyup', (e) => { switch(e.code) { case 'KeyW': keys.w = false; break; case 'KeyA': keys.a = false; break; case 'KeyS': keys.s = false; break; case 'KeyD': keys.d = false; break; case 'Space': keys.space = false; break; } });
+        const canvas = document.body; canvas.addEventListener('click', () => { if(state.isLoggedIn && !state.isPaused) canvas.requestPointerLock(); });
+        document.addEventListener('mousemove', (e) => { if (document.pointerLockElement === canvas && !state.isPaused) { yaw -= e.movementX * 0.002; pitch -= e.movementY * 0.002; pitch = Math.max(-Math.PI / 2, Math.min(Math.PI / 2, pitch)); } });
+
+        const projectiles = [];
+        document.addEventListener('mousedown', (e) => { if (e.button === 0 && document.pointerLockElement === canvas && !state.isPaused) shoot(); });
+        function shoot() { if (state.ammo <= 0) { notify("Out of Ammo!", "red"); return; } state.ammo--; updateHUD(); const projectile = new THREE.Mesh(new THREE.SphereGeometry(0.2, 8, 8), new THREE.MeshBasicMaterial({ color: 0xffff00 })); const vector = new THREE.Vector3(); camera.getWorldDirection(vector); projectile.position.copy(camera.position).add(vector.clone().multiplyScalar(1.5)); projectile.userData = { velocity: vector.multiplyScalar(50), life: 2 }; scene.add(projectile); projectiles.push(projectile); }
+
+        function spawnAmmoCube() { const x = (Math.random() - 0.5) * 80; const z = (Math.random() - 0.5) * 80; const y = getTerrainHeight(x, z) + 1; const mesh = new THREE.Mesh(new THREE.BoxGeometry(0.5, 0.5, 0.5), new THREE.MeshStandardMaterial({ color: 0x00ffff, emissive: 0x00ffff, emissiveIntensity: 0.5 })); mesh.position.set(x, y, z); scene.add(mesh); state.ammoCubes.push(mesh); }
+        function spawnMonster() { const x = (Math.random() - 0.5) * 80; const z = (Math.random() - 0.5) * 80; const y = getTerrainHeight(x, z) + 2.5; const mesh = new THREE.Mesh(new THREE.BoxGeometry(3, 5, 3), new THREE.MeshStandardMaterial({ color: 0x800080 })); mesh.position.set(x, y, z); mesh.castShadow = true; const barGeo = new THREE.PlaneGeometry(3, 0.3); const barMat = new THREE.MeshBasicMaterial({color: 0x00ff00}); const bar = new THREE.Mesh(barGeo, barMat); bar.position.y = 3; mesh.add(bar); scene.add(mesh); state.monsters.push({ mesh, hp: 100, maxHp: 100, bar }); }
+        function spawnSimulatedPlayer() { const names = ["ShadowHunter","CardKing","NoobSlayer","AnimeFan99","CubeMaster"]; const name = names[Math.floor(Math.random() * names.length)]; const mesh = new THREE.Mesh(new THREE.BoxGeometry(1,1,1), new THREE.MeshStandardMaterial({color: Math.random() * 0xffffff})); mesh.position.set((Math.random()-0.5)*60, 10, (Math.random()-0.5)*60); mesh.castShadow = true; scene.add(mesh); state.players.push({ name, mesh, hp: 100 }); }
+
+        function generateCard() { const rand = Math.random() * 100; let tier, name, rate; if (rand < 1) { tier = 'goat'; rate = "1%"; name = ANIME_DATA.goat[Math.floor(Math.random() * ANIME_DATA.goat.length)]; } else if (rand < 6) { tier = 'allies'; rate = "5%"; name = ANIME_DATA.allies[Math.floor(Math.random() * ANIME_DATA.allies.length)]; } else if (rand < 15) { tier = 'enemies'; rate = "9%"; name = ANIME_DATA.enemies[Math.floor(Math.random() * ANIME_DATA.enemies.length)]; } else { tier = 'nobody'; rate = "80%"; name = ANIME_DATA.nobody[Math.floor(Math.random() * ANIME_DATA.nobody.length)]; } const id = "UID-" + Math.random().toString(36).substr(2, 9).toUpperCase(); return { id, name, tier, rate }; }
+        function addCardToCollection(card) { state.inventory.push(card); notify("Card: " + card.name + " (" + card.tier.toUpperCase() + ")", "gold"); renderCollection(); }
+        function notify(msg, color="white") { const el = document.createElement('div'); el.className = "notification-toast bg-black/70 text-" + color + "-400 border border-" + color + "-500 px-4 py-2 rounded shadow-lg text-sm font-bold whitespace-nowrap"; el.innerText = msg; document.getElementById('notification-area').appendChild(el); setTimeout(() => el.remove(), 3000); }
+        function updateHUD() { document.getElementById('hud-hp').innerText = Math.max(0, state.hp) + "/" + state.maxHp; document.getElementById('bar-hp').style.width = (state.hp / state.maxHp) * 100 + "%"; document.getElementById('hud-ammo').innerText = state.ammo; document.getElementById('bar-ammo').style.width = (state.ammo / state.maxAmmo) * 100 + "%"; document.getElementById('hud-score').innerText = state.score; document.getElementById('weapon-status').innerText = state.ammo; }
+        function renderCollection() { const grid = document.getElementById('collection-grid'); grid.innerHTML = ''; state.inventory.forEach(card => { const div = document.createElement('div'); div.className = "anime-card card-rarity-" + card.tier; const colors = { nobody: '#a0aec0', enemies: '#e53e3e', allies: '#3182ce', goat: '#d69e2e' }; div.innerHTML = '<div class="card-image" style="background: linear-gradient(135deg, ' + colors[card.tier] + '33, #1a202c);"></div><div class="card-info"><div class="card-title">' + card.name + '</div><div class="card-meta"><span class="drop-rate drop-rate-' + card.tier + '">' + card.rate + '</span><span>' + card.id + '</span></div></div>'; grid.appendChild(div); }); }
+        function renderFriends() { const list = document.getElementById('friends-list'); list.innerHTML = ''; state.friends.forEach(friend => { const div = document.createElement('div'); div.className = "bg-gray-800 p-3 rounded flex justify-between items-center border border-gray-700"; div.innerHTML = '<div class="flex items-center gap-3"><div class="w-3 h-3 rounded-full bg-green-500"></div><span class="text-white font-bold">' + friend + '</span></div><div class="flex gap-2"><button class="text-xs bg-blue-900 text-blue-200 px-2 py-1 rounded hover:bg-blue-800 transition" onclick="requestTeleport(\'' + friend + '\', \'come\')">Come Here</button><button class="text-xs bg-purple-900 text-purple-200 px-2 py-1 rounded hover:bg-purple-800 transition" onclick="requestTeleport(\'' + friend + '\', \'go\')">Go There</button><button class="text-xs bg-yellow-900 text-yellow-200 px-2 py-1 rounded hover:bg-yellow-800 transition" onclick="openTrade(\'' + friend + '\')">Trade</button></div>'; list.appendChild(div); }); }
+
+        const clock = new THREE.Clock();
+        function animate() { requestAnimationFrame(animate); const dt = Math.min(clock.getDelta(), 0.1); if (!state.isLoggedIn || state.isPaused) return; const speed = 10; velocity.x = 0; velocity.z = 0; if (keys.w) velocity.z -= speed; if (keys.s) velocity.z += speed; if (keys.a) velocity.x -= speed; if (keys.d) velocity.x += speed; const forward = new THREE.Vector3(0, 0, -1).applyAxisAngle(new THREE.Vector3(0, 1, 0), yaw); const right = new THREE.Vector3(1, 0, 0).applyAxisAngle(new THREE.Vector3(0, 1, 0), yaw); const moveDir = new THREE.Vector3(); if (keys.w) moveDir.add(forward); if (keys.s) moveDir.sub(forward); if (keys.a) moveDir.sub(right); if (keys.d) moveDir.add(right); if (moveDir.length() > 0) moveDir.normalize().multiplyScalar(speed * dt); player.position.add(moveDir); if (keys.space && isGrounded) { velocity.y = 8; isGrounded = false; } velocity.y -= 20 * dt; player.position.y += velocity.y * dt; const groundH = getTerrainHeight(player.position.x, player.position.z); if (player.position.y < groundH + 0.5) { player.position.y = groundH + 0.5; velocity.y = 0; isGrounded = true; } const camOffset = new THREE.Vector3(0, 2, 5).applyAxisAngle(new THREE.Vector3(0, 1, 0), yaw); camera.position.copy(player.position).add(camOffset); camera.rotation.order = 'YXZ'; camera.rotation.y = yaw; camera.rotation.x = pitch; for (let i = projectiles.length - 1; i >= 0; i--) { const p = projectiles[i]; p.position.add(p.userData.velocity.clone().multiplyScalar(dt)); p.userData.life -= dt; if (p.userData.life <= 0) { scene.remove(p); projectiles.splice(i, 1); continue; } for (let m of state.monsters) { if (m.mesh.position.distanceTo(p.position) < 2.5) { m.hp -= 10; m.bar.scale.x = m.hp / m.maxHp; scene.remove(p); projectiles.splice(i, 1); if (m.hp <= 0) { scene.remove(m.mesh); state.monsters = state.monsters.filter(mon => mon !== m); state.score += 100; notify("Monster Defeated!", "green"); if (Math.random() > 0.3) addCardToCollection(generateCard()); } break; } } } for (let i = state.ammoCubes.length - 1; i >= 0; i--) { const cube = state.ammoCubes[i]; cube.rotation.y += dt; if (player.position.distanceTo(cube.position) < 1.5) { state.ammo = Math.min(state.ammo + 10, state.maxAmmo); scene.remove(cube); state.ammoCubes.splice(i, 1); notify("+10 Ammo", "cyan"); updateHUD(); } } state.monsters.forEach(m => { const dir = new THREE.Vector3().subVectors(player.position, m.mesh.position).normalize(); const dist = player.position.distanceTo(m.mesh.position); if (dist > 3) { m.mesh.position.add(dir.multiplyScalar(3 * dt)); m.mesh.lookAt(player.position.x, m.mesh.position.y, player.position.z); } else { if (Math.random() < dt) { state.hp -= 5; updateHUD(); notify("Taking Damage!", "red"); if (state.hp <= 0) { state.hp = 100; player.position.set(0, 10, 0); notify("You Died! Respawned.", "white"); } } } m.mesh.position.y = getTerrainHeight(m.mesh.position.x, m.mesh.position.z) + 2.5; }); state.players.forEach(p => { p.mesh.position.y = getTerrainHeight(p.mesh.position.x, p.mesh.position.z) + 0.5; p.mesh.rotation.y += dt * 0.5; }); updateHUD(); }
+
+        setInterval(() => { if(state.ammoCubes.length < 20) spawnAmmoCube(); }, 2000);
+        setInterval(() => { if(state.monsters.length < 5) spawnMonster(); }, 5000);
+        for(let i=0; i<<10; i++) spawnAmmoCube(); for(let i=0; i<<3; i++) spawnMonster(); for(let i=0; i<<5; i++) spawnSimulatedPlayer();
+
+        document.getElementById('btn-login').addEventListener('click', () => { state.isLoggedIn = true; state.name = "Player_" + Math.floor(Math.random() * 10000); document.getElementById('login-screen').style.display = 'none'; document.getElementById('input-name').value = state.name; document.body.requestPointerLock(); animate(); });
+        document.getElementById('btn-menu').addEventListener('click', () => { state.isPaused = true; document.exitPointerLock(); document.getElementById('modal-menu').classList.remove('hidden'); document.getElementById('input-color').value = state.color; });
+        document.getElementById('btn-resume').addEventListener('click', () => { state.isPaused = false; document.getElementById('modal-menu').classList.add('hidden'); document.body.requestPointerLock(); });
+        document.getElementById('input-color').addEventListener('input', (e) => { state.color = e.target.value; playerMesh.material.color.set(state.color); });
+        document.getElementById('btn-collection').addEventListener('click', () => { state.isPaused = true; document.exitPointerLock(); renderCollection(); document.getElementById('modal-collection').classList.remove('hidden'); });
+        document.getElementById('btn-friends').addEventListener('click', () => { state.isPaused = true; document.exitPointerLock(); renderFriends(); document.getElementById('modal-friends').classList.remove('hidden'); });
+        document.getElementById('btn-add-friend').addEventListener('click', () => { const name = document.getElementById('input-friend-name').value; if (name && !state.friends.includes(name)) { state.friends.push(name); renderFriends(); document.getElementById('input-friend-name').value = ''; } });
+        document.querySelectorAll('.close-modal').forEach(btn => { btn.addEventListener('click', (e) => { e.target.closest('.modal-bg').classList.add('hidden'); state.isPaused = false; document.body.requestPointerLock(); }); });
+        window.requestTeleport = (friendName, type) => { const popup = document.getElementById('popup-teleport'); const msg = document.getElementById('teleport-msg'); msg.innerText = friendName + " wants you to " + (type === 'come' ? 'come to them' : 'go to you') + "."; popup.classList.remove('hidden'); document.getElementById('btn-tp-accept').onclick = () => { popup.classList.add('hidden'); player.position.set((Math.random()-0.5)*20, 20, (Math.random()-0.5)*20); notify("Teleported!", "blue"); }; document.getElementById('btn-tp-decline').onclick = () => { popup.classList.add('hidden'); }; };
+        window.openTrade = (friendName) => { document.getElementById('modal-friends').classList.add('hidden'); document.getElementById('modal-trade').classList.remove('hidden'); const myContainer = document.getElementById('trade-my-cards'); myContainer.innerHTML = ''; state.inventory.forEach((card) => { const div = document.createElement('div'); div.className = "cursor-pointer hover:opacity-80 border border-gray-700 p-1 rounded bg-gray-800"; div.innerHTML = '<div class="text-xs text-white">' + card.name + '</div>'; div.onclick = () => { div.classList.toggle('border-yellow-500'); }; myContainer.appendChild(div); }); document.getElementById('trade-their-cards').innerHTML = '<div class="border border-gray-700 p-1 rounded bg-gray-800 opacity-50"><div class="text-xs text-white">Waiting for ' + friendName + '...</div></div>'; };
+        document.getElementById('btn-confirm-trade').addEventListener('click', () => { document.getElementById('modal-trade').classList.add('hidden'); state.isPaused = false; document.body.requestPointerLock(); notify("Trade Request Sent!", "yellow"); });
+        window.addEventListener('resize', () => { camera.aspect = window.innerWidth / window.innerHeight; camera.updateProjectionMatrix(); renderer.setSize(window.innerWidth, window.innerHeight); });
+    </script>
+</body>
+</html>
